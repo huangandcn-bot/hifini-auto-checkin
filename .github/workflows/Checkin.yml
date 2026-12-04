@@ -31,14 +31,26 @@ jobs:
 
       - name: Notify
         if: ${{ always() && env.TELEGRAM_TOKEN && env.TELEGRAM_TO }}
-        uses: appleboy/telegram-action@master
-        with:
-          to: ${{ secrets.TELEGRAM_TO }}
-          token: ${{ secrets.TELEGRAM_TOKEN }}
-          format: markdown
-          message: |
-            *HIFINI 自动签到*
+        env:
+          CHECKIN_RESULT: ${{ steps.checkin.outputs.result }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          const { TELEGRAM_TOKEN, TELEGRAM_TO, CHECKIN_RESULT, GITHUB_SERVER_URL,
+            GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
+          const runUrl = `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;
+          const response = await fetch(`https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chat_id: TELEGRAM_TO,
+              parse_mode: 'Markdown',
+              text: `*HIFINI 自动签到*\n\n${CHECKIN_RESULT}\n\n[任务详情](${runUrl})`,
+            }),
+            signal: AbortSignal.timeout(15000),
+          });
 
-            ${{ steps.checkin.outputs.result  }}
-
-            [任务详情](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
+          if (!response.ok || !(await response.json()).ok) {
+            throw new Error(`Telegram sendMessage failed (HTTP ${response.status})`);
+          }
+          NODE
